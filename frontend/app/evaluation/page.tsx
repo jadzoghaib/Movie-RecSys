@@ -3,8 +3,38 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Play, Star } from 'lucide-react'
+import { ArrowLeft, Play, Star, Database } from 'lucide-react'
 import { api, type Metric, type ModelInfo, type Profile } from '@/lib/api'
+import { Radar, type RadarSeries } from '@/app/charts'
+
+/* Radar axes: min–max normalised per axis across all models, so the shape reads
+ * "who wins where", not absolute values (those live in the table below). */
+const RADAR_AXES: [string, keyof Metric][] = [
+  ['Accuracy', 'ndcg@k'], ['Coverage', 'coverage'], ['Diversity', 'diversity'],
+  ['Novelty', 'novelty'], ['Serendipity', 'serendipity'],
+]
+function radarSeries(metrics: Metric[], highlight: string, hovered: string | null): RadarSeries[] {
+  const norm: Record<string, number[]> = {}
+  for (const m of metrics) norm[m.model] = []
+  for (const [, key] of RADAR_AXES) {
+    const vals = metrics.map((m) => (m[key] as number) ?? 0)
+    const lo = Math.min(...vals), hi = Math.max(...vals)
+    const span = hi - lo || 1
+    metrics.forEach((m, i) => norm[m.model].push((vals[i] - lo) / span))
+  }
+  const out: RadarSeries[] = []
+  for (const m of metrics) {
+    if (m.model === highlight || m.model === hovered) continue
+    out.push({ label: m.model, values: norm[m.model], faint: true })
+  }
+  if (norm[highlight] && highlight !== hovered) {
+    out.push({ label: highlight, values: norm[highlight], color: '#e50914' })
+  }
+  if (hovered && norm[hovered]) {
+    out.push({ label: hovered, values: norm[hovered], color: hovered === highlight ? '#e50914' : '#3f8cff' })
+  }
+  return out
+}
 
 // The recommender that actually powers the app's "Top picks" by default.
 const DEFAULT_MODEL = 'ltr_reranked'
@@ -26,6 +56,7 @@ export default function EvaluationPage() {
   const [metrics, setMetrics] = useState<Metric[]>([])
   const [models, setModels] = useState<ModelInfo[]>([])
   const [demoUser, setDemoUser] = useState<number | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
 
   useEffect(() => { api.metrics().then(setMetrics).catch(() => {}) }, [])
   useEffect(() => { api.models().then(setModels).catch(() => {}) }, [])
@@ -45,9 +76,14 @@ export default function EvaluationPage() {
 
   return (
     <div className="mx-auto max-w-[1100px] px-6 py-10">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-zinc-400 transition hover:text-white">
-        <ArrowLeft className="h-4 w-4" /> Back
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-zinc-400 transition hover:text-white">
+          <ArrowLeft className="h-4 w-4" /> Back
+        </Link>
+        <Link href="/data" className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-red-500/40 hover:text-white">
+          <Database className="h-3.5 w-3.5" /> The Archive — the dataset behind these numbers
+        </Link>
+      </div>
       <h1 className="mt-4 text-2xl font-bold">The Lab — offline evaluation</h1>
       <p className="mt-2 max-w-2xl text-sm text-zinc-400">
         How the {metrics.length} recommenders compare on the held-out test set (per-user 80/20 split, k = 10).
@@ -62,6 +98,31 @@ export default function EvaluationPage() {
           <Play className="h-3.5 w-3.5 fill-current" /> Click any row to drive a live “Top picks” rail{demoUser ? ` for Viewer #${demoUser}` : ''}
         </span>
       </div>
+
+      {metrics.length >= 2 && (
+        <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+          <div className="grid items-center gap-x-8 gap-y-4 lg:grid-cols-[340px_1fr]">
+            <Radar
+              axes={RADAR_AXES.map(([l]) => l)}
+              series={radarSeries(metrics, DEFAULT_MODEL, hovered)}
+              size={320}
+            />
+            <div>
+              <h2 className="text-sm font-bold text-white">Trade-off radar — every model at a glance</h2>
+              <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-zinc-400">
+                Each axis is min–max normalised across the {metrics.length} models, so the <span className="text-zinc-200">shape</span> is
+                the story: accuracy-first models spike toward Accuracy and collapse on Novelty; discovery-first models do the
+                opposite. <span className="text-red-300">The production stack</span> is drawn in red —
+                deliberately round rather than spiky.
+              </p>
+              <p className="mt-2.5 text-[11px] text-zinc-500">
+                Hover a row in the table to trace {hovered ? <span className="font-semibold text-sky-300">{hovered}</span> : 'any model'} on
+                the radar{hovered ? '' : ' — faint outlines are the rest of the field'}.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mt-5 overflow-x-auto rounded-xl border border-white/10">
         <table className="w-full text-sm">
@@ -79,6 +140,7 @@ export default function EvaluationPage() {
               const isDefault = m.model === DEFAULT_MODEL
               return (
               <tr key={m.model} onClick={() => seeLive(m.model)}
+                onMouseEnter={() => setHovered(m.model)} onMouseLeave={() => setHovered(null)}
                 title={desc[m.model] ? `${desc[m.model]} — click to see it live` : 'Click to see it live'}
                 className={`group cursor-pointer border-t border-white/5 transition ${isDefault ? 'bg-red-600/10 ring-1 ring-inset ring-red-500/40 hover:bg-red-600/[0.18]' : 'hover:bg-red-600/[0.07]'}`}>
                 <td className="px-4 py-2.5">

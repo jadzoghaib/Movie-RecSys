@@ -22,6 +22,9 @@ from src.tmdb import load_cache
 from src.reranking import ReRankedRecommender
 from src.explain import movie_chip_map, user_taste, why_recommended
 from src.gemini import parse_intent
+from src.insights import (
+    compute_eda, drift_simulation, build_tradeoff_tables, movie_tradeoff,
+)
 from api.registry import build_models
 
 STATE = {}
@@ -96,12 +99,19 @@ def build_state():
         for nm in names:
             person_movies.setdefault(nm, []).append(mid)
 
+    # catalog-wide percentile tables for the per-movie trade-off radar
+    rr_model = models.get("ltr_reranked")
+    tradeoff_tables = (build_tradeoff_tables(rr_model, tmdb_cache)
+                       if rr_model is not None else None)
+
     STATE.update(
         ratings=ratings, train=train, models=models,
         item_meta=item_meta, tmdb_cache=tmdb_cache,
         item_pop=train[config.ITEM_COL].value_counts().to_dict(),
         profiles=prof["curated"], all_users=prof["all"], person_movies=person_movies,
         appetite=appetite, appetite_sorted=np.sort(np.array(list(appetite.values()))),
+        items_df=items, tradeoff_tables=tradeoff_tables,
+        eda=None, drift_cache={},
     )
 
 
@@ -370,7 +380,16 @@ def all_users():
     return STATE.get("all_users", [])
 
 
-def _for_you_anchored(user_id, anchor_id, n=14, alpha=0.6):
+def _personal_pool(user_id, n=400):
+    """The viewer's ranked candidate pool from the LTR hybrid — shared by the
+    'For you' rail and the trade-off radar so it's computed once per request."""
+    rr = STATE["models"].get("ltr_reranked")
+    if rr is None or not user_id:
+        return []
+    return rr.base.recommend(int(user_id), n=n)
+
+
+def _for_you_anchored(user_id, anchor_id, n=14, alpha=0.6, pool_pairs=None):
     """Personalised ranking *conditioned* on the movie being viewed:
 
         final = alpha * normalised(personal LTR score) + (1-alpha) * content_sim(item, anchor)
@@ -381,11 +400,11 @@ def _for_you_anchored(user_id, anchor_id, n=14, alpha=0.6):
     looking at the same movie get different lists."""
     models = STATE["models"]
     cb = models.get("content_based")
-    rr = models.get("ltr_reranked")
     if cb is None or not user_id:
         return []
     sims = dict(cb.similar_items(anchor_id, n=400))                         # {mid: cosine}  who the *movie* is
-    pool = dict(rr.base.recommend(user_id, n=400)) if rr else {}            # {mid: score}   who the *viewer* is
+    pool = dict(pool_pairs if pool_pairs is not None
+                else _personal_pool(user_id))                               # {mid: score}   who the *viewer* is
     seen = models["most_popular"]._seen.get(user_id, set()) if "most_popular" in models else set()
     item_pop = STATE["item_pop"]
     mn = min(pool.values()) if pool else 0.0
@@ -414,12 +433,25 @@ def movie_detail(movie_id: int, user_id: int = 0):
         return {"error": "not found"}
     c = STATE["tmdb_cache"].get(str(movie_id)) or {}
     cb = STATE["models"].get("content_based")
+    pool = _personal_pool(user_id) if user_id else []
     similar = _enrich_list(cb.similar_items(movie_id, n=14)) if cb else []
-    for_you = _for_you_anchored(user_id, movie_id, n=14) if user_id else []
+    for_you = _for_you_anchored(user_id, movie_id, n=14, pool_pairs=pool) if user_id else []
     if user_id:
         taste = user_taste(user_id, STATE["train"], STATE["item_meta"], STATE["tmdb_cache"])
         for it in (*similar, *for_you):
             it["why"] = why_recommended(it, STATE["tmdb_cache"].get(str(it["movie_id"])), taste)
+
+    # the per-recommendation trade-off radar (five percentile-anchored forces)
+    tradeoff = None
+    rr = STATE["models"].get("ltr_reranked")
+    if user_id and rr is not None and STATE.get("tradeoff_tables") is not None:
+        tradeoff = movie_tradeoff(
+            movie_id, user_id, rr=rr, cb=cb, train=STATE["train"],
+            item_pop=STATE["item_pop"], tmdb_cache=STATE["tmdb_cache"],
+            tables=STATE["tradeoff_tables"],
+            n_users=int(STATE["ratings"][config.USER_COL].nunique()), pool=pool,
+        )
+
     return {
         **meta,
         "year": c.get("release_year"), "runtime": c.get("runtime"),
@@ -428,6 +460,7 @@ def movie_detail(movie_id: int, user_id: int = 0):
         "trailer_key": c.get("trailer_key"), "backdrop_url": c.get("backdrop_url"),
         "similar": similar,
         "for_you": for_you,
+        "tradeoff": tradeoff,
     }
 
 
@@ -623,3 +656,25 @@ def metrics():
     if not path.exists():
         return []
     return pd.read_csv(path).to_dict(orient="records")
+
+
+@app.get("/api/eda")
+def eda():
+    """Dataset & EDA payload for The Archive — computed once, then cached."""
+    if STATE.get("eda") is None:
+        STATE["eda"] = compute_eda(STATE["ratings"], STATE["items_df"],
+                                   STATE["item_meta"])
+    return STATE["eda"]
+
+
+@app.get("/api/drift")
+def drift(user_id: int, rounds: int = 5):
+    """The Rabbit Hole — autopilot binge simulation (filter-bubble dynamics).
+    Deterministic per viewer, so results are cached."""
+    rounds = max(3, min(int(rounds), 6))
+    key = (int(user_id), rounds)
+    cache = STATE.setdefault("drift_cache", {})
+    if key not in cache:
+        cache[key] = drift_simulation(STATE["models"], STATE["item_meta"],
+                                      user_id, rounds=rounds)
+    return cache[key]

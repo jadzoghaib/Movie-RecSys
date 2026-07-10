@@ -3,9 +3,10 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { Play, Star, Clock, Calendar, ExternalLink, X, Clapperboard } from 'lucide-react'
+import { Play, Star, Clock, Calendar, ExternalLink, X, Clapperboard, Target } from 'lucide-react'
 import { api, type MovieDetail } from '@/lib/api'
 import { Rail, CardActionsProvider, SkeletonRail } from '@/app/components'
+import { Radar } from '@/app/charts'
 
 export default function MovieDetailPage() {
   const params = useParams<{ id: string; movieId: string }>()
@@ -117,6 +118,49 @@ export default function MovieDetailPage() {
             </section>
 
             <main className="mx-auto max-w-[1400px] px-6 pb-16 pt-10">
+              {/* the trade-off radar: five percentile-anchored forces behind this pick */}
+              {data.tradeoff && (
+                <section className="mb-12 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-white">
+                      <Target className="h-4.5 w-4.5 text-red-500" style={{ width: 18, height: 18 }} /> The trade-off radar
+                    </h2>
+                    <span className="text-[11px] uppercase tracking-wide text-zinc-500">
+                      five forces behind this pick, each scored 0–100 against the whole catalog — for Viewer #{userId}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid items-center gap-x-10 gap-y-6 lg:grid-cols-[360px_1fr]">
+                    <Radar
+                      axes={data.tradeoff.axes.map((a) => a.label)}
+                      series={[{ label: data.title, values: data.tradeoff.axes.map((a) => a.value) }]}
+                      details={data.tradeoff.axes.map((a) => a.detail)}
+                      size={330}
+                    />
+                    <div>
+                      <p className="rounded-lg border border-red-500/25 bg-red-600/10 px-3.5 py-2.5 text-sm font-medium text-zinc-100">
+                        {data.tradeoff.verdict}
+                      </p>
+                      <div className="mt-4 space-y-2.5">
+                        {data.tradeoff.axes.map((a) => (
+                          <div key={a.key} className="flex items-center gap-3">
+                            <span className="w-28 shrink-0 text-xs font-medium text-zinc-300">{a.label}</span>
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                              <div className="h-full rounded-full bg-red-600" style={{ width: `${Math.round(a.value * 100)}%` }} />
+                            </div>
+                            <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-zinc-200">{Math.round(a.value * 100)}</span>
+                            <span className="hidden w-56 shrink-0 text-[11px] leading-snug text-zinc-500 sm:block">{a.detail}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-4 text-[11px] leading-relaxed text-zinc-600">
+                        Personal match &amp; taste fit come from your own rating history; novelty, acclaim and freshness are
+                        catalog percentiles. No single pick can max every axis — that&apos;s the trade-off the ranker is balancing.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {data.for_you && data.for_you.length > 0 && (
                 <Rail rail={{
                   title: 'For you — because you’re watching this',

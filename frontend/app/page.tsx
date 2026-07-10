@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import {
   Users, HelpCircle, X, MousePointerClick, SlidersHorizontal, FlaskConical,
-  Sparkles, Film, Wand2, Route,
+  Sparkles, Film, Wand2, Route, Repeat, Database,
 } from 'lucide-react'
 import { api, type Profile } from '@/lib/api'
 import { Avatar, LaunchIntro } from '@/app/components'
@@ -14,7 +14,9 @@ const STEPS: { icon: React.ComponentType<{ className?: string }>; title: string;
   { icon: SlidersHorizontal, title: 'Tune Safe ↔ Bold', body: 'The discovery slider reshapes Top picks, Discover and Tonight’s Arc — from familiar comfort picks to bold, long-tail surprises. The badge shows the current exploration level.' },
   { icon: FlaskConical, title: 'Swap the algorithm', body: 'The Model selector (and the Evaluation board) let you drive the “Top picks” rail with any of the 10 recommenders, so you can see how each model behaves on real picks.' },
   { icon: Sparkles, title: 'Ask the AI guide', body: 'Describe a mood — “a dark sci-fi but not too slow”. The AI reads your intent (genre, tone, era), then our own recommender does the ranking.' },
-  { icon: Film, title: 'Open any movie', body: 'Click a poster for the detail page: trailer, cast & director, a personalised “For you” rail and an item-similar “More like this”. Click a cast member or director for their own page.' },
+  { icon: Film, title: 'Open any movie', body: 'Click a poster for the detail page: trailer, cast & director, a personalised “For you” rail, an item-similar “More like this” — and the trade-off radar, which scores that pick on five forces (personal match, taste fit, novelty, acclaim, freshness) against the whole catalog.' },
+  { icon: Repeat, title: 'Descend the Rabbit Hole', body: 'A five-night autopilot binge simulation: watch everything we recommend and see whether each algorithm keeps your world wide or narrows it around you — the filter-bubble dynamic, measured live.' },
+  { icon: Database, title: 'Visit the Archive & the Lab', body: 'The Archive shows the dataset’s EDA and how each finding shaped the system; the Lab compares all 10 recommenders on accuracy and beyond-accuracy metrics, with a trade-off radar per model.' },
   { icon: Wand2, title: 'Teach it your taste', body: 'Hit ✨ “More like this” on any card (or the hero) to re-seed the “Because you liked…” rail and Tonight’s Arc around that pick.' },
   { icon: Route, title: 'Follow Tonight’s Arc', body: 'A curated 4-film journey: a trusted opener that drifts, step by step, toward one serendipitous discovery.' },
 ]
@@ -85,9 +87,14 @@ export default function Landing() {
         <span>2 · We blend 10+ recommenders</span>
         <span>3 · Tune comfort ↔ discovery</span>
       </div>
-      <Link href="/evaluation" className="mt-6 text-xs text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline">
-        See how the algorithms compare →
-      </Link>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+        <Link href="/evaluation" className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline">
+          The Lab — how the algorithms compare →
+        </Link>
+        <Link href="/data" className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline">
+          The Archive — inside the dataset →
+        </Link>
+      </div>
       <p className="mt-10 max-w-md text-center text-[11px] leading-relaxed text-zinc-600">
         Ratings from the MovieLens dataset. Movie data and images provided by{' '}
         <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-zinc-400 hover:underline">TMDB</a>

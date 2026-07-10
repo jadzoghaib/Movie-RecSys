@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Sparkles, FlaskConical, X, Fingerprint, Network, ChevronDown } from 'lucide-react'
+import { Sparkles, FlaskConical, X, Fingerprint, Network, ChevronDown, Repeat } from 'lucide-react'
 import { api, type Home, type Movie, type ModelInfo, type AllUser } from '@/lib/api'
 import {
   Hero, ArcRail, Rail, SkeletonRail, discoveryLabel, explorationLevel, explorationHint,
@@ -87,6 +87,9 @@ export default function HomePage() {
             <div className="flex items-center gap-5">
               <Link href={`/u/${userId}/map`} className="flex items-center gap-1.5 text-xs font-medium text-zinc-300 transition hover:text-white">
                 <Network className="h-3.5 w-3.5" /> Taste Map
+              </Link>
+              <Link href={`/u/${userId}/rabbit-hole`} className="flex items-center gap-1.5 text-xs font-medium text-zinc-300 transition hover:text-white">
+                <Repeat className="h-3.5 w-3.5" /> Rabbit Hole
               </Link>
               <Link href={`/u/${userId}/chat`} className="flex items-center gap-1.5 text-xs font-medium text-fuchsia-400 transition hover:text-fuchsia-300">
                 <Sparkles className="h-3.5 w-3.5" /> AI Guide
