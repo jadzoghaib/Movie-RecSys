@@ -569,7 +569,11 @@ def _chat_recommend(user_id, intent, n=12):
     genres = set(intent.get("genres") or [])
     excl = set(intent.get("exclude_genres") or [])
     kws = {k.lower() for k in (intent.get("keywords") or [])}
-    explore = float(intent.get("explore") or 0.4)
+    # clamp: the LLM's explore is schema-typed as number but not range-bound
+    try:
+        explore = max(0.0, min(1.0, float(intent.get("explore") or 0.4)))
+    except (TypeError, ValueError):
+        explore = 0.4
     era = intent.get("era", "any")
 
     pool = dict(rr.base.recommend(user_id, n=200)) if rr else {}
