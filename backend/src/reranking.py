@@ -85,9 +85,12 @@ class ReRankedRecommender(Recommender):
         """Re-rank with an optional custom novelty weight (beta) and genre filter
         — this is what the UI's discovery slider + genre chips drive."""
         beta = self.beta if beta is None else beta
-        cands = self.base.recommend(user_id, n=self.pool, exclude_seen=exclude_seen)
-        if genre:
-            cands = [(i, s) for i, s in cands if genre in self.genres_.get(i, set())]
+        pool = max(self.pool, n)
+        if genre:       # filter first, then cut: rare genres are seldom in the top of the list
+            cands = [(i, s) for i, s in self.base.recommend(user_id, n=len(self.genres_), exclude_seen=exclude_seen)
+                     if genre in self.genres_.get(i, set())][:pool]
+        else:
+            cands = self.base.recommend(user_id, n=pool, exclude_seen=exclude_seen)
         if not cands:
             return []
         items = [i for i, _ in cands]

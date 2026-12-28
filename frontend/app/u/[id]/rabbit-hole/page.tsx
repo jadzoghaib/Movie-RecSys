@@ -55,11 +55,11 @@ export default function RabbitHolePage() {
           <h1 className="text-2xl font-bold">The Rabbit Hole</h1>
         </div>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Imagine you watch <span className="text-zinc-200">everything</span> we recommend — ten movies a night,
-          five nights straight, never telling the system what you liked. Does your world stay wide, or does it
-          quietly narrow around you? This is the <span className="text-zinc-200">filter-bubble dynamic</span>,
-          measured: each line tracks the <span className="text-zinc-200">genre entropy</span> of a night&apos;s
-          recommendations — higher means a more varied slate.
+          Imagine you watch <span className="text-zinc-200">everything</span> we recommend: ten movies a night,
+          five nights straight. How varied is what comes next? Each night carries on where the last one stopped in
+          the model&apos;s ranking, and each line tracks the <span className="text-zinc-200">genre entropy</span> of
+          that night&apos;s list (higher means more varied). The models learn nothing from what you watch here, so this
+          shows how varied each ranking stays further down, not how a taste profile narrows through feedback.
         </p>
 
         {error && <div className="mt-8 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>}
@@ -78,7 +78,7 @@ export default function RabbitHolePage() {
             <div className="mt-8">
               <ChartCard
                 title={`Five nights on autopilot — Viewer #${userId}`}
-                sub="Genre entropy (bits) of each night's top-10. A falling line = the rabbit hole: the same few genres, over and over."
+                sub="Genre entropy (bits) of each night's top-10. A falling line means that the same few genres take over further down the list."
                 table={{
                   head: ['Model', ...Array.from({ length: drift.rounds }, (_, i) => `Night ${i + 1}`)],
                   rows: ordered.map((s) => [s.label, ...s.entropy.map((e) => e.toFixed(2))]),
@@ -132,12 +132,13 @@ export default function RabbitHolePage() {
             </div>
 
             <div className="mt-6 rounded-2xl border border-fuchsia-500/20 bg-gradient-to-br from-fuchsia-600/10 via-indigo-600/5 to-transparent p-5">
-              <p className="text-sm font-bold text-fuchsia-100">Why the production stack resists</p>
+              <p className="text-sm font-bold text-fuchsia-100">Why the production stack stays varied</p>
               <p className="mt-1.5 max-w-3xl text-[13px] leading-relaxed text-zinc-300">
-                Pure engagement loops narrow because they optimise one thing. CineMatch&apos;s production ranker re-scores
-                every candidate for <span className="text-fuchsia-200">novelty, freshness and trust</span>, then an MMR pass
-                actively penalises picks too similar to what&apos;s already on the slate — diversity isn&apos;t an accident
-                here, it&apos;s an objective. Compare its line above with the single-signal models.
+                CineMatch&apos;s production ranker re-scores every candidate
+                for <span className="text-fuchsia-200">novelty, freshness and trust</span>, then an MMR pass penalises
+                picks too similar to what&apos;s already on the slate. In a sample of 24 viewers its lists had the most
+                genre variety of the four models, on night 1 and on night 5 (3.4 and 3.5 bits on average, against 2.5
+                and 2.9 for content-based). Single viewers can differ, so compare the lines above.
               </p>
             </div>
           </>

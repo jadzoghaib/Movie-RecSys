@@ -8,7 +8,6 @@ quantiles across the catalog) so the chips stay meaningful as the data changes.
 from collections import Counter
 
 import numpy as np
-import pandas as pd
 
 from .config import USER_COL, ITEM_COL, RATING_COL
 from .insider import insider_features
@@ -24,9 +23,9 @@ def _thresholds(insider_by, q=0.80):
     return thr
 
 
-def _chips(ins, vote_avg, n_ratings, pop_pct, collection, thr):
+def _chips(ins, vote_avg, vote_count, n_ratings, collection, thr):
     chips = []
-    if pop_pct <= 0.15 and n_ratings >= 2:
+    if n_ratings <= 10 and vote_avg >= 7.3 and 50 <= vote_count <= 1500:    # well rated, by few
         chips.append("Hidden Gem")
     if vote_avg >= 7.8 and n_ratings >= 10:
         chips.append("Acclaimed")
@@ -47,9 +46,7 @@ def _chips(ins, vote_avg, n_ratings, pop_pct, collection, thr):
 
 
 def movie_chip_map(item_meta, tmdb_cache, counts):
-    """Return {movie_id: [chips]}. counts = pandas Series movieId -> #ratings."""
-    counts = counts if isinstance(counts, pd.Series) else pd.Series(counts)
-    pct = counts.rank(pct=True).to_dict()
+    """Return {movie_id: [chips]}. counts = movieId -> #ratings."""
     insider_by = {
         mid: (insider_features(tmdb_cache.get(str(mid)), set(meta.get("genres", [])))
               if tmdb_cache.get(str(mid)) else {})
@@ -59,9 +56,8 @@ def movie_chip_map(item_meta, tmdb_cache, counts):
     out = {}
     for mid, meta in item_meta.items():
         c = tmdb_cache.get(str(mid)) or {}
-        out[mid] = _chips(insider_by[mid], c.get("vote_average", 0.0),
-                          int(counts.get(mid, 0)), float(pct.get(mid, 0.5)),
-                          bool(c.get("collection", False)), thr)
+        out[mid] = _chips(insider_by[mid], c.get("vote_average") or 0.0, c.get("vote_count") or 0,
+                          int(counts.get(mid, 0)), bool(c.get("collection", False)), thr)
     return out
 
 

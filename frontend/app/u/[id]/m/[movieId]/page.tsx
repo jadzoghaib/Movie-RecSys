@@ -23,8 +23,8 @@ export default function MovieDetailPage() {
     if (!movieId) return
     setLoading(true); setShowTrailer(false)
     api.movie(userId, movieId)
-      .then((d) => { if ((d as { error?: string }).error) setError('Movie not found.'); else setData(d) })
-      .catch(() => setError('Failed to load this movie.'))
+      .then(setData)
+      .catch((e: Error) => setError(e.message === 'HTTP 404' ? 'Movie not found.' : 'Failed to load this movie.'))
       .finally(() => setLoading(false))
   }, [userId, movieId])
 

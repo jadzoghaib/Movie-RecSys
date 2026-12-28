@@ -193,7 +193,9 @@ class LearningToRankRecommender(Recommender):
         return self
 
     def recommend(self, user_id, n=10, exclude_seen=True):
-        return self.serving_.get(int(user_id), [])[:n]
+        if int(user_id) not in self.serving_:                # a viewer without ratings
+            return self.gens_["pop"].recommend(user_id, n)
+        return self.serving_[int(user_id)][:n]
 
     def feature_importance(self):
         return dict(sorted(zip(self.feature_names_, self.ranker_.feature_importances_),

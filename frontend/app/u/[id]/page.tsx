@@ -40,11 +40,13 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!userId) return
+    let current = true          // a slow answer to an older choice must not replace a newer one
     setLoading(true)
     api.home(userId, debExplore, genre, anchor?.movie_id ?? 0, model)
-      .then(setHome)
-      .catch(() => setError('Failed to load recommendations.'))
-      .finally(() => setLoading(false))
+      .then((h) => { if (current) { setHome(h); setError(null) } })
+      .catch(() => { if (current) setError('Failed to load recommendations.') })
+      .finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
   }, [userId, debExplore, genre, anchor, model])
 
   // Viewer DNA sets a smart default for the discovery slider (once, unless touched)
@@ -142,7 +144,7 @@ export default function HomePage() {
         <div className="border-b border-white/5">
           <form onSubmit={(e) => { e.preventDefault(); if (mood.trim()) router.push(`/u/${userId}/chat?q=${encodeURIComponent(mood)}`) }}
             className="mx-auto flex max-w-[1400px] gap-2 px-6 py-3">
-            <input value={mood} onChange={(e) => setMood(e.target.value)}
+            <input value={mood} onChange={(e) => setMood(e.target.value)} maxLength={500}
               placeholder="Describe what you're in the mood for — e.g. “a dark sci-fi but not too slow”"
               className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-4 py-2.5 text-sm outline-none focus:border-fuchsia-500" />
             <button type="submit" className="flex items-center gap-1.5 rounded-xl bg-fuchsia-600 px-5 text-sm font-semibold text-white transition hover:bg-fuchsia-500">

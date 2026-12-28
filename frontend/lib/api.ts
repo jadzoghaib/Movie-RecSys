@@ -93,7 +93,11 @@ export interface Tradeoff { axes: TradeoffAxis[]; verdict: string }
 export interface ChatTurn { role: 'user' | 'assistant'; text: string }
 export interface ChatResponse { action: string; reply: string; movies: Movie[]; filters?: Record<string, unknown> }
 
-const get = <T,>(path: string) => fetch(`${BASE}${path}`).then((r) => r.json() as Promise<T>)
+const json = <T,>(r: Response) => {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.json() as Promise<T>
+}
+const get = <T,>(path: string) => fetch(`${BASE}${path}`).then((r) => json<T>(r))
 
 export const api = {
   models: () => get<ModelInfo[]>('/api/models'),
@@ -112,5 +116,5 @@ export const api = {
     fetch(`${BASE}/api/chat`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, messages }),
-    }).then((r) => r.json() as Promise<ChatResponse>),
+    }).then((r) => json<ChatResponse>(r)),
 }
