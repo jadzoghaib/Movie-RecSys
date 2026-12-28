@@ -160,7 +160,7 @@ def compute_eda(ratings, items, item_meta):
 
 
 # ---------------------------------------------------------------------------
-# The Rabbit Hole  (autopilot binge simulation — filter-bubble dynamics)
+# The Rabbit Hole  (how varied each model's list stays further down)
 # ---------------------------------------------------------------------------
 
 DRIFT_MODELS = ["most_popular", "user_user_cf", "content_based", "ltr_reranked"]
@@ -175,10 +175,10 @@ def _entropy(counts):
 
 def drift_simulation(models, item_meta, user_id, rounds=5, k=10):
     """Simulate a viewer who watches *everything* the model recommends,
-    night after night, and never rates a thing. Each round the previous
-    picks are excluded and the top-k re-drawn; we track how the genre
-    entropy of each night's list evolves. Falling entropy = the world
-    narrowing around the viewer."""
+    night after night, and never rates a thing. Each round continues where the
+    previous one stopped in the same ranking, and we track the genre entropy of
+    each night's list. The models learn nothing from what is watched, so this is
+    not a feedback loop: it shows how varied a ranking stays further down."""
     series = []
     for name in DRIFT_MODELS:
         m = models.get(name)

@@ -43,7 +43,7 @@ export default function ChatPage() {
     setTurns(next)
     setInput('')
     setLoading(true)
-    const history = next.map((t) => ({ role: t.role, text: t.text }))
+    const history = next.slice(-10).map((t) => ({ role: t.role, text: t.text }))
     try {
       const res = await api.chat(userId, history)
       setTurns((t) => [...t, { role: 'assistant', text: res.reply, movies: res.movies }])
@@ -81,7 +81,7 @@ export default function ChatPage() {
         )}
 
         <form onSubmit={(e) => { e.preventDefault(); send(input) }} className="sticky bottom-4 mt-4 flex gap-2">
-          <input value={input} onChange={(e) => setInput(e.target.value)}
+          <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={500}
             placeholder="What are you in the mood for?"
             className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm outline-none focus:border-fuchsia-500" />
           <button type="submit" disabled={loading} aria-label="Send"

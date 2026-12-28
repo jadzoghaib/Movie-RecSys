@@ -71,6 +71,11 @@ The spread illustrates the project's thesis — **accuracy is not everything**: 
 accuracy, but content-based / random reach the long tail (coverage), and the re-ranker trades a little
 precision for the best diversity & serendipity.
 
+These figures come from the offline evaluation, where every model learns from 80% of the ratings and is
+scored on the other 20%. The app itself learns from all ratings, so it never recommends a film the viewer has
+already rated. A viewer without ratings gets the popular films. Other library versions shift the hybrid's figures
+a little (0.170 instead of 0.172 for P@10 with the versions in `requirements.txt`).
+
 ## Each model — purpose & limitation
 
 | Model | Purpose | Key limitation |
@@ -104,10 +109,18 @@ npm install
 npm run dev                                 # http://localhost:3000
 ```
 
+**Tests**
+```bash
+cd backend
+pip install pytest httpx
+python -m pytest tests                      # fits every model once, about a minute
+```
+
 Open **http://localhost:3000** → "Who's watching?" → pick a viewer.
 
 **Optional — external enrichment** (the app runs without these and falls back gracefully):
 create `backend/.env` with `TMDB_API_KEY=…` (posters + metadata) and `GEMINI_API_KEY=…` (the AI guide).
+The AI guide answers at most 10 questions a minute per visitor and 500 a day in total (`CHAT_LIMITS` in `api/main.py`).
 
 ## Deploy
 

@@ -5,18 +5,20 @@ Run from backend/:  py -m uvicorn api.main:app --reload --port 8000
 
 import math
 import os
-from collections import Counter
+import threading
+import time
+from collections import Counter, deque
 from contextlib import asynccontextmanager
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src import config
 from src.data_loading import (
-    load_ratings, load_items, load_links, train_test_split_ratings,
+    load_ratings, load_items, load_links,
 )
 from src.tmdb import load_cache
 from src.reranking import ReRankedRecommender
@@ -36,7 +38,9 @@ def build_state():
     items = load_items()
     links = load_links()
 
-    train, _ = train_test_split_ratings(ratings, test_size=0.2)
+    # The app learns from every rating. With the 80% split of the offline evaluation (main.py)
+    # it would recommend films that the viewer has already rated.
+    train = ratings
 
     models = {}
     for model in build_models():
@@ -145,6 +149,20 @@ def _enrich(item_id, score=None):
     if score is not None:
         out["score"] = round(float(score), 4)
     return out
+
+
+N = Query(10, ge=1, le=100)
+ALL = 1_000_000
+
+
+def _seen(user_id):
+    return STATE["models"]["most_popular"]._seen_for(int(user_id))
+
+
+def _recommend(model, user_id, n):
+    """A model's picks, or the popular films for a viewer it knows nothing about."""
+    return (model.recommend(user_id, n=n)
+            or STATE["models"]["most_popular"].recommend(user_id, n=n))
 
 
 def _enrich_list(recs, genre=None):
@@ -332,18 +350,17 @@ def models():
 
 
 @app.get("/api/recommend")
-def recommend(user_id: int, model: str = "most_popular", n: int = 10):
+def recommend(user_id: int, model: str = "most_popular", n: int = N):
     m = STATE["models"].get(model)
     if m is None:
-        return {"error": f"unknown model '{model}'",
-                "available": list(STATE["models"].keys())}
-    recs = m.recommend(user_id, n=n, exclude_seen=True)
+        raise HTTPException(404, f"unknown model '{model}', available: {', '.join(STATE['models'])}")
+    recs = _recommend(m, user_id, n)
     return {"user_id": user_id, "model": model,
             "items": [_enrich(i, s) for i, s in recs]}
 
 
 @app.get("/api/similar")
-def similar(movie_id: int, n: int = 10):
+def similar(movie_id: int, n: int = N):
     """Content-based 'more like this' (falls back to genre overlap)."""
     cb = STATE["models"].get("content_based")
     if cb is not None:
@@ -405,7 +422,7 @@ def _for_you_anchored(user_id, anchor_id, n=14, alpha=0.6, pool_pairs=None):
     sims = dict(cb.similar_items(anchor_id, n=400))                         # {mid: cosine}  who the *movie* is
     pool = dict(pool_pairs if pool_pairs is not None
                 else _personal_pool(user_id))                               # {mid: score}   who the *viewer* is
-    seen = models["most_popular"]._seen.get(user_id, set()) if "most_popular" in models else set()
+    seen = _seen(user_id)
     item_pop = STATE["item_pop"]
     mn = min(pool.values()) if pool else 0.0
     rng = (max(pool.values()) - mn) if pool else 1.0
@@ -430,7 +447,7 @@ def _for_you_anchored(user_id, anchor_id, n=14, alpha=0.6, pool_pairs=None):
 def movie_detail(movie_id: int, user_id: int = 0):
     meta = STATE["item_meta"].get(movie_id)
     if not meta:
-        return {"error": "not found"}
+        raise HTTPException(404, "Movie not found")
     c = STATE["tmdb_cache"].get(str(movie_id)) or {}
     cb = STATE["models"].get("content_based")
     pool = _personal_pool(user_id) if user_id else []
@@ -493,7 +510,7 @@ def genres():
 
 
 @app.get("/api/home")
-def home(user_id: int, explore: float = 0.4, genre: str = "", anchor: int = 0, model: str = ""):
+def home(user_id: int, explore: float = Query(0.4, ge=0, le=1), genre: str = "", anchor: int = 0, model: str = ""):
     """One call powers the multi-rail homepage: the story-arc + several rails,
     shaped by the discovery slider (explore), an optional genre filter, an
     optional `anchor` movie that re-seeds 'Because you liked' + the arc, and an
@@ -508,30 +525,34 @@ def home(user_id: int, explore: float = 0.4, genre: str = "", anchor: int = 0, m
     # Top picks: by default the LTR hybrid + re-ranker (slider widens novelty),
     # but the eval table can pin any model here to make its behaviour tangible.
     chosen = models.get(model) if model else None
+    anchor = anchor if anchor in STATE["item_meta"] else 0
+    n_pull = ALL if g else 14              # with a genre: filter the whole ranking, then keep 14
     if chosen is not None:
-        top, top_sub = chosen.recommend(user_id, n=14), chosen.description
+        top, top_sub = _recommend(chosen, user_id, n_pull), chosen.description
     elif rr:
         top, top_sub = rr.rerank(user_id, n=14, beta=0.25 + 0.7 * explore, genre=g), "Learning-to-Rank hybrid + re-ranking"
     else:
-        top, top_sub = models["user_user_cf"].recommend(user_id, n=14), "User-user collaborative filtering"
+        top, top_sub = _recommend(models["user_user_cf"], user_id, n_pull), "User-user collaborative filtering"
     rails.append({"title": "Top picks for you", "subtitle": top_sub,
                   "active_model": chosen.label if chosen else None,
-                  "items": _enrich_list(top, None if (rr and chosen is None) else g)})
+                  "items": _enrich_list(top, g)[:14]})
 
     seed = STATE["item_meta"].get(anchor) if anchor else _user_seed(user_id)
     if seed and "content_based" in models:
-        sim = models["content_based"].similar_items(seed["movie_id"], n=14)
+        seen = _seen(user_id)
+        sim = [(i, s) for i, s in models["content_based"].similar_items(seed["movie_id"], n=ALL)
+               if i not in seen and (not g or g in STATE["item_meta"][i]["genres"])][:14]
         rails.append({"title": f"Because you liked {seed['title']}", "subtitle": "Content similarity",
-                      "items": _enrich_list(sim, g)})
+                      "items": _enrich_list(sim)})
 
     if rr:
         disc = rr.rerank(user_id, n=14, beta=0.3 + 1.4 * explore, genre=g)
         rails.append({"title": "Discover", "subtitle": "Novelty-boosted re-ranking",
                       "items": _enrich_list(disc, None)})
 
-    pop = models["most_popular"].recommend(user_id, n=14)
+    pop = models["most_popular"].recommend(user_id, n=n_pull)
     rails.append({"title": "Popular now", "subtitle": "Most popular · non-personalised",
-                  "items": _enrich_list(pop, g)})
+                  "items": _enrich_list(pop, g)[:14]})
 
     arc_ids = rr.build_arc(user_id, n=4, explore=explore, seed=anchor or None) if rr else []
     arc_items = [_enrich(i) for i in arc_ids]
@@ -566,12 +587,13 @@ def _chat_recommend(user_id, intent, n=12):
     models, item_meta, cache = STATE["models"], STATE["item_meta"], STATE["tmdb_cache"]
     item_pop = STATE["item_pop"]
     rr = models.get("ltr_reranked")
-    genres = set(intent.get("genres") or [])
-    excl = set(intent.get("exclude_genres") or [])
+    known = {g.lower(): g for m in item_meta.values() for g in m["genres"]}
+    genres = {known[g.lower()] for g in intent.get("genres") or [] if g.lower() in known}
+    excl = {known[g.lower()] for g in intent.get("exclude_genres") or [] if g.lower() in known}
     kws = {k.lower() for k in (intent.get("keywords") or [])}
     # clamp: the LLM's explore is schema-typed as number but not range-bound
     try:
-        explore = max(0.0, min(1.0, float(intent.get("explore") or 0.4)))
+        explore = max(0.0, min(1.0, float(intent.get("explore", 0.4))))
     except (TypeError, ValueError):
         explore = 0.4
     era = intent.get("era", "any")
@@ -580,7 +602,7 @@ def _chat_recommend(user_id, intent, n=12):
     mn = min(pool.values()) if pool else 0.0
     rng = (max(pool.values()) - mn) if pool else 1.0
     rng = rng or 1.0
-    seen = models["most_popular"]._seen.get(user_id, set()) if "most_popular" in models else set()
+    seen = _seen(user_id)
 
     cand = set(pool)                        # personalised pool (already vetted) bypasses quality floor
     if genres or kws:                       # broaden beyond personal pool for thematic asks
@@ -603,7 +625,7 @@ def _chat_recommend(user_id, intent, n=12):
         if not meta:
             continue
         mg = set(meta["genres"])
-        if excl and (mg & excl):
+        if mg & excl or (genres and not mg & genres):
             continue
         c = cache.get(str(mid)) or {}
         year = c.get("release_year")
@@ -630,26 +652,55 @@ def _chat_recommend(user_id, intent, n=12):
 
 class ChatMessage(BaseModel):
     role: str
-    text: str
+    text: str = Field(max_length=2000)
 
 
 class ChatRequest(BaseModel):
     user_id: int
-    messages: list[ChatMessage]
+    messages: list[ChatMessage] = Field(min_length=1, max_length=200)
+
+
+# The chat uses the owner's Gemini quota, so limit it per visitor and in total.
+CHAT_LIMITS = {"visitor": (10, 60), "total": (500, 24 * 3600)}       # questions, seconds
+_chat_log: dict[str, deque] = {}
+_chat_lock = threading.Lock()
+
+
+def _chat_allowed(visitor):
+    now = time.monotonic()
+    with _chat_lock:
+        for key in [k for k, log in _chat_log.items() if k != "total" and (not log or now - log[-1] > 60)]:
+            del _chat_log[key]
+        logs = [(_chat_log.setdefault(key, deque()), *CHAT_LIMITS[kind])
+                for key, kind in ((f"visitor {visitor}", "visitor"), ("total", "total"))]
+        for log, _, seconds in logs:
+            while log and now - log[0] > seconds:
+                log.popleft()
+        if any(len(log) >= limit for log, limit, _ in logs):
+            return False
+        for log, _, _ in logs:
+            log.append(now)
+        return True
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
     """Conversational guide: Gemini parses the request (or asks), we recommend."""
-    intent = parse_intent([{"role": m.role, "text": m.text} for m in req.messages])
+    # behind a hosting proxy the last forwarded address is the one the proxy saw itself
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    if not _chat_allowed(forwarded or (request.client.host if request.client else "")):
+        return {"action": "error", "reply": "That was a lot of questions. Please try again in a minute.", "movies": []}
+    intent = parse_intent([{"role": m.role, "text": m.text} for m in req.messages[-10:]])
     if not intent:
         return {"action": "error", "reply": "The AI guide is unavailable right now.", "movies": []}
     if intent.get("action") == "ask":
         return {"action": "ask", "reply": intent.get("reply", "What are you in the mood for?"), "movies": []}
+    movies = _chat_recommend(req.user_id, intent)
     return {
         "action": "recommend",
-        "reply": intent.get("reply", "Here are a few picks:"),
-        "movies": _chat_recommend(req.user_id, intent),
+        "reply": (intent.get("reply") or "Here are a few picks:") if movies
+        else "I found nothing that fits all of that. Try fewer conditions.",
+        "movies": movies,
         "filters": {k: intent.get(k) for k in ("genres", "exclude_genres", "keywords", "explore", "era")},
     }
 

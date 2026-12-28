@@ -27,11 +27,11 @@ class MostPopularRecommender(Recommender):
         seen = self._seen_for(user_id) if exclude_seen else set()
         out = []
         for item, count in self.counts_.items():
+            if len(out) >= n:
+                break
             if item in seen:
                 continue
             out.append((int(item), float(count)))
-            if len(out) >= n:
-                break
         return out
 
 
@@ -56,11 +56,11 @@ class HighestAverageRatingRecommender(Recommender):
         seen = self._seen_for(user_id) if exclude_seen else set()
         out = []
         for item, row in self.ranking_.iterrows():
+            if len(out) >= n:
+                break
             if item in seen:
                 continue
             out.append((int(item), float(row["mean"])))
-            if len(out) >= n:
-                break
         return out
 
 
@@ -97,11 +97,11 @@ class BayesianAverageRatingRecommender(Recommender):
         seen = self._seen_for(user_id) if exclude_seen else set()
         out = []
         for item, row in self.ranking_.iterrows():
+            if len(out) >= n:
+                break
             if item in seen:
                 continue
             out.append((int(item), float(row["score"])))
-            if len(out) >= n:
-                break
         return out
 
 
@@ -126,9 +126,9 @@ class RandomRecommender(Recommender):
         out = []
         for item in rng.permutation(self.items_):
             item = int(item)
+            if len(out) >= n:
+                break
             if item in seen:
                 continue
             out.append((item, round(1.0 - len(out) / max(n, 1), 3)))  # descending display score
-            if len(out) >= n:
-                break
         return out
